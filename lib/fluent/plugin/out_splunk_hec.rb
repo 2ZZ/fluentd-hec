@@ -136,7 +136,7 @@ module Fluent::Plugin
 
     desc 'Any custom headers to include alongside requests made to Splunk'
     config_param :custom_headers, :hash, :default => {}
-    
+
     def initialize
       super
       @default_host = Socket.gethostname
@@ -194,6 +194,22 @@ module Fluent::Plugin
 
     private
 
+    # Helper method to resolve dot notation field paths like "metadata.user_id"
+    def resolve_field_path(record, field_path)
+      return record[field_path] unless field_path.include?('.')
+
+      field_path.split('.').reduce(record) { |obj, key| obj&.dig(key) }
+    end
+
+    # Helper method to delete nested field paths like "metadata.user_id"
+    def delete_field_path(record, field_path)
+      return record.delete(field_path) unless field_path.include?('.')
+
+      keys = field_path.split('.')
+      parent = keys[0..-2].reduce(record) { |obj, key| obj&.dig(key) }
+      parent&.delete(keys.last) if parent
+    end
+
     def check_metric_configs
       return unless @data_type == :metric
 
@@ -230,10 +246,10 @@ module Fluent::Plugin
           %i[host index source sourcetype].each { |f| payload.delete f if payload[f].nil? }
 
           if @extra_fields
-            payload[:fields] = @extra_fields.map { |name, field| [name, record[field]] }.to_h
+            payload[:fields] = @extra_fields.map { |name, field| [name, resolve_field_path(record, field)] }.to_h
             payload[:fields].delete_if { |_k,v| v.nil? }
             # if a field is already in indexed fields, then remove it from the original event
-            @extra_fields.values.each { |field| record.delete field }
+            @extra_fields.values.each { |field| delete_field_path(record, field) }
           end
           if formatter = @formatters.find { |f| f.match? tag }
             record = formatter.format(tag, time, record)

@@ -248,6 +248,27 @@ describe Fluent::Plugin::SplunkHecOutput do
     end
   end
 
+  it 'should support dot notation for nested field extraction' do
+    verify_sent_events(<<~CONF) do |batch|
+      <fields>
+        agentName agent.name
+        agentVersion agent.version
+        nonexist.field
+      </fields>
+    CONF
+      batch.each do |item|
+        JSON.load(item['event']).tap do |event|
+          expect(event['agent']).wont_include 'name'
+          expect(event['agent']).wont_include 'version'
+        end
+
+        expect(item['fields']['agentName']).must_equal 'test'
+        expect(item['fields']['agentVersion']).must_equal '1.0.0'
+        expect(item['fields']).wont_be :has_key?, 'nonexist.field'
+      end
+    end
+  end
+
   it 'should not send blank events' do
     verify_sent_events(<<~CONF) do |batch|
       <fields>
