@@ -207,7 +207,31 @@ module Fluent::Plugin
 
       keys = field_path.split('.')
       parent = keys[0..-2].reduce(record) { |obj, key| obj&.dig(key) }
-      parent&.delete(keys.last) if parent
+      return unless parent
+      
+      parent.delete(keys.last)
+      
+      # Clean up empty parent objects
+      cleanup_empty_parents(record, keys[0..-2])
+    end
+
+    # Helper method to remove empty parent objects after field deletion
+    def cleanup_empty_parents(record, parent_keys)
+      return if parent_keys.empty?
+      
+      # Navigate to the parent object
+      parent = parent_keys[0..-2].reduce(record) { |obj, key| obj&.dig(key) }
+      target = parent ? parent[parent_keys.last] : record[parent_keys.last]
+      
+      # If the target object is empty, remove it and check its parent
+      if target.is_a?(Hash) && target.empty?
+        if parent
+          parent.delete(parent_keys.last)
+          cleanup_empty_parents(record, parent_keys[0..-2])
+        else
+          record.delete(parent_keys.last)
+        end
+      end
     end
 
     def check_metric_configs
